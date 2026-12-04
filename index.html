@@ -742,6 +742,31 @@ function clearGameUrl() {
     window.history.replaceState({}, "", url.pathname + url.search + url.hash);
   } catch {}
 }
+const ALIASES_KEY = "pokerLedgerNameAliases";
+const DEFAULT_ALIASES = { chaitu: "Chaitanya" };
+function loadAliases() {
+  try {
+    const raw = localStorage.getItem(ALIASES_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : { ...DEFAULT_ALIASES };
+  } catch {
+    return { ...DEFAULT_ALIASES };
+  }
+}
+const HIDDEN_NAMES_KEY = "pokerLedgerHiddenNames";
+function loadHiddenNames() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(HIDDEN_NAMES_KEY) || "[]");
+    return Array.isArray(parsed) ? parsed.filter(n => typeof n === "string") : [];
+  } catch {
+    return [];
+  }
+}
+function saveAliases(aliases) {
+  try {
+    localStorage.setItem(ALIASES_KEY, JSON.stringify(aliases));
+  } catch {}
+}
 function loadHistory() {
   try {
     const raw = localStorage.getItem(HISTORY_KEY);
@@ -1177,6 +1202,48 @@ function PokerLedger() {
     return () => clearTimeout(t);
   }, [rebuyRequesterNotice && rebuyRequesterNotice.ts]);
   const [history, setHistory] = useState(() => loadHistory() || []);
+  const [aliases, setAliases] = useState(loadAliases);
+  const [mergeFrom, setMergeFrom] = useState("");
+  const [mergeInto, setMergeInto] = useState("");
+  const canonicalName = name => {
+    const trimmed = String(name || "").trim();
+    return aliases[trimmed.toLowerCase()] || trimmed;
+  };
+  function updateAliases(next) {
+    setAliases(next);
+    saveAliases(next);
+  }
+  function mergeNames() {
+    const fromKey = mergeFrom.trim().toLowerCase(), into = mergeInto.trim();
+    if (!fromKey || !into || fromKey === into.toLowerCase()) return;
+    const next = {};
+    Object.entries(aliases).forEach(([k, v]) => {
+      if (k !== into.toLowerCase()) next[k] = v.toLowerCase() === fromKey ? into : v;
+    });
+    next[fromKey] = into;
+    updateAliases(next);
+    setMergeFrom("");
+    setMergeInto("");
+  }
+  const [hiddenNames, setHiddenNames] = useState(loadHiddenNames);
+  const [removeName, setRemoveName] = useState("");
+  function updateHiddenNames(next) {
+    setHiddenNames(next);
+    try {
+      localStorage.setItem(HIDDEN_NAMES_KEY, JSON.stringify(next));
+    } catch {}
+  }
+  function hideName() {
+    const name = removeName.trim();
+    if (!name) return;
+    updateHiddenNames([...hiddenNames.filter(n => n.toLowerCase() !== name.toLowerCase()), name]);
+    setRemoveName("");
+  }
+  function unmergeName(key) {
+    const next = { ...aliases };
+    delete next[key];
+    updateAliases(next);
+  }
   const [storageOK, setStorageOK] = useState(true);
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [importStatus, setImportStatus] = useState("");
@@ -1252,9 +1319,10 @@ function PokerLedger() {
   const leaderboard = useMemo(() => {
     const map = {};
     history.forEach(h => h.players.forEach(p => {
-      const key = p.name.trim().toLowerCase();
+      const display = canonicalName(p.name);
+      const key = display.toLowerCase();
       if (!map[key]) map[key] = {
-        name: p.name.trim(),
+        name: display,
         games: 0,
         net: 0,
         wins: 0,
@@ -1269,8 +1337,9 @@ function PokerLedger() {
       e.best = Math.max(e.best, p.net);
       e.worst = Math.min(e.worst, p.net);
     }));
-    return Object.values(map).sort((a, b) => b.net - a.net);
-  }, [history]);
+    const hidden = new Set(hiddenNames.map(n => n.toLowerCase()));
+    return Object.values(map).filter(e => !hidden.has(e.name.toLowerCase())).sort((a, b) => b.net - a.net || a.name.localeCompare(b.name));
+  }, [history, aliases, hiddenNames]);
   const recentGames = useMemo(() => [...history].sort((a, b) => new Date(b.date) - new Date(a.date)), [history]);
 
   // ---------- bootstrap ----------
@@ -2747,7 +2816,7 @@ function PokerLedger() {
           React.createElement("button", {onClick: () => setScreen("create"), className: "poker-primary"}, "Host a Game", React.createElement("span", {"aria-hidden": true}, "↗")),
           React.createElement("button", {onClick: () => setScreen("join"), className: "poker-secondary"}, "Join a Game", React.createElement("span", {"aria-hidden": true}, "→")),
           React.createElement("button", {onClick: () => setScreen("leaderboard"), className: "poker-leaderboard"}, "♧", "  View leaderboard"))),
-      React.createElement("footer", {className: "poker-footer"}, React.createElement("span", null, "Good company. A little friendly competition."), React.createElement("small", null, "Poker Ledger · V2.6.40")));
+      React.createElement("footer", {className: "poker-footer"}, React.createElement("span", null, "Good company. A little friendly competition."), React.createElement("small", null, "Poker Ledger · V2.6.41")));
   }
   if (screen === "create") {
     return /*#__PURE__*/React.createElement("div", {
@@ -3739,15 +3808,41 @@ function PokerLedger() {
       className: "flex items-center gap-3 bg-felt-900 border border-felt-700 rounded-2xl px-4 py-3"
     }, /*#__PURE__*/React.createElement("span", {
       className: "font-display font-bold text-smoke text-base w-5 shrink-0"
-    }, i + 1), /*#__PURE__*/React.createElement("div", {
+    }, ["🥇", "🥈", "🥉"][i] || i + 1), /*#__PURE__*/React.createElement("div", {
       className: "flex-1 min-w-0"
     }, /*#__PURE__*/React.createElement("p", {
       className: "font-display font-semibold text-bone text-base truncate"
     }, p.name), /*#__PURE__*/React.createElement("p", {
       className: "font-data text-smoke text-sm mt-0.5"
-    }, p.games, " game", p.games === 1 ? "" : "s", " · ", p.wins, "W–", p.losses, "L · best ", money(p.best), " · worst ", money(p.worst))), /*#__PURE__*/React.createElement("span", {
+    }, p.games, " game", p.games === 1 ? "" : "s", " · ", p.wins, "W–", p.losses, "L · avg ", money(round2(p.net / p.games)), " · best ", money(p.best), " · worst ", money(p.worst))), /*#__PURE__*/React.createElement("span", {
       className: `font-data text-base font-medium shrink-0 ${p.net >= 0 ? "text-mint-400" : "text-coral-400"}`
-    }, p.net >= 0 ? "+" : "", money(p.net))))), recentGames.length > 0 && /*#__PURE__*/React.createElement("div", {
+    }, p.net >= 0 ? "+" : "", money(p.net))))), (leaderboard.length > 0 || Object.keys(aliases).length > 0 || hiddenNames.length > 0) && (() => {
+      const h = React.createElement;
+      const selectStyle = { flex: 1, minWidth: 0, background: "#101114", color: "#f4f1e8", border: "1px solid rgba(190,194,203,.3)", borderRadius: "10px", padding: "8px", fontSize: "14px" };
+      const canMerge = mergeFrom && mergeInto && mergeFrom !== mergeInto;
+      return h("div", { className: "mb-6" },
+        h("p", { className: "font-data text-xs tracking-[0.1em] text-smoke uppercase mb-2" }, "Manage names"),
+        leaderboard.length > 1 && h("div", { className: "flex items-center gap-2" },
+          h("select", { value: mergeFrom, onChange: e => setMergeFrom(e.target.value), style: selectStyle, "aria-label": "Name to merge" },
+            h("option", { value: "" }, "Merge…"),
+            leaderboard.map(p => h("option", { key: p.name, value: p.name }, p.name))),
+          h("span", { className: "font-data text-smoke text-sm" }, "into"),
+          h("select", { value: mergeInto, onChange: e => setMergeInto(e.target.value), style: selectStyle, "aria-label": "Name to keep" },
+            h("option", { value: "" }, "Keep…"),
+            leaderboard.filter(p => p.name !== mergeFrom).map(p => h("option", { key: p.name, value: p.name }, p.name))),
+          h("button", { onClick: mergeNames, disabled: !canMerge, className: `${ghostBtn} py-2.5 text-sm disabled:opacity-40`, style: { padding: "8px 12px" } }, "Merge")),
+        Object.entries(aliases).map(([k, v]) => h("p", { key: k, className: "font-data text-smoke text-sm mt-2" },
+          `"${k}" counts as ${v} · `,
+          h("button", { onClick: () => unmergeName(k), className: "font-data text-smoke text-sm underline" }, "undo"))),
+        leaderboard.length > 0 && h("div", { className: "flex items-center gap-2", style: { marginTop: "12px" } },
+          h("select", { value: removeName, onChange: e => setRemoveName(e.target.value), style: selectStyle, "aria-label": "Name to remove" },
+            h("option", { value: "" }, "Remove a name…"),
+            leaderboard.map(p => h("option", { key: p.name, value: p.name }, p.name))),
+          h("button", { onClick: hideName, disabled: !removeName, className: `${ghostBtn} py-2.5 text-sm disabled:opacity-40`, style: { padding: "8px 12px" } }, "Remove")),
+        hiddenNames.map(n => h("p", { key: `hidden-${n}`, className: "font-data text-smoke text-sm mt-2" },
+          `${n} is removed · `,
+          h("button", { onClick: () => updateHiddenNames(hiddenNames.filter(x => x !== n)), className: "font-data text-smoke text-sm underline" }, "restore"))));
+    })(), recentGames.length > 0 && /*#__PURE__*/React.createElement("div", {
       className: "mb-6"
     }, /*#__PURE__*/React.createElement("p", {
       className: "font-data text-xs tracking-[0.1em] text-smoke uppercase mb-2"
@@ -3766,7 +3861,7 @@ function PokerLedger() {
         className: "font-data text-smoke text-sm mt-0.5"
       }, new Date(h.date).toLocaleDateString(), " · ", h.players.length, " players")), top && /*#__PURE__*/React.createElement("span", {
         className: "font-data text-gold-300 text-sm shrink-0 ml-2"
-      }, top.name, " +", money(top.net).replace("$", "")));
+      }, canonicalName(top.name), " +", money(top.net).replace("$", "")));
     }))), /*#__PURE__*/React.createElement("div", {
       className: "pt-4 border-t border-felt-700 space-y-3"
     }, /*#__PURE__*/React.createElement("p", {
@@ -3814,7 +3909,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(/*#__PURE__*/React.c
 <script>
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("sw.js?v=2640").then(reg => reg.update()).catch(() => {});
+      navigator.serviceWorker.register("sw.js?v=2641").then(reg => reg.update()).catch(() => {});
     });
   }
 </script>
