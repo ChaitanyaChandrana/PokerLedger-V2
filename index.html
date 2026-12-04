@@ -774,10 +774,15 @@ function buildSummaryText(game, nets, transactions) {
   lines.push(new Date().toLocaleString());
   lines.push("");
   lines.push("Results:");
-  players.forEach(p => {
+  players.slice().sort((a, b) => nets[b.id] - nets[a.id] || a.name.localeCompare(b.name)).forEach(p => {
     const net = nets[p.id];
     lines.push(`  ${p.name}: ${net >= 0 ? "+" : ""}${money(net)}`);
   });
+  const totalWonCents = players.reduce((sum, p) => sum + Math.max(0, Math.round((nets[p.id] || 0) * 100)), 0);
+  const totalLostCents = players.reduce((sum, p) => sum + Math.max(0, -Math.round((nets[p.id] || 0) * 100)), 0);
+  lines.push("");
+  lines.push(`  Total won: +${money(totalWonCents / 100)}`);
+  lines.push(`  Total lost: -${money(totalLostCents / 100)}`);
   lines.push("");
   if (transactions.length === 0) {
     lines.push("Everyone's even — no payments needed.");
@@ -2988,7 +2993,14 @@ function PokerLedger() {
               return h("li",{key:`result-${p.id}`,className:`payout-result ${netCents>0?"won":netCents<0?"lost":"even"}`},
                 h("span",{className:"payout-result-name"},p.name),
                 h("span",{className:"payout-result-net"},netCents===0?"Even":`${netCents>0?"+":"−"}${money(fromCents(Math.abs(netCents)))}`));
-            }))),
+            })),
+            (()=>{
+              const all=ledgerPlayers.map(p=>Number.isInteger(game.settlement.netsCents?.[p.id])?game.settlement.netsCents[p.id]:Math.round((game.settlement.nets[p.id]||0)*100));
+              const won=all.reduce((s,c)=>s+Math.max(0,c),0), lost=all.reduce((s,c)=>s+Math.max(0,-c),0);
+              return h("div",{style:{borderTop:"1px solid rgba(190,194,203,.25)",marginTop:"8px",paddingTop:"6px"},"aria-label":"Totals"},
+                h("div",{className:"payout-result won",style:{fontWeight:600}},h("span",{className:"payout-result-name"},"Total won"),h("span",{className:"payout-result-net"},`+${money(fromCents(won))}`)),
+                h("div",{className:"payout-result lost",style:{fontWeight:600}},h("span",{className:"payout-result-name"},"Total lost"),h("span",{className:"payout-result-net"},`−${money(fromCents(lost))}`)));
+            })()),
           h("div",{className:"payout-actions"},
             isHost&&h("button",{className:`${goldBtn} px-5 py-3`,onClick:shareSummary},"Share payouts"),
             h("button",{className:"payout-details",onClick:()=>setShowSettlementDetails(v=>!v),"aria-expanded":showSettlementDetails},showSettlementDetails?"Hide details":"View details")), copyStatus && h("p",{role:"status",className:"font-data text-smoke text-sm mt-2"},copyStatus)));
